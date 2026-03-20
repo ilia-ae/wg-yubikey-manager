@@ -2,43 +2,95 @@ package yubikey
 
 import (
 	"fmt"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/razqqm/wg-yubikey-manager/pkg/models"
 )
 
-// Manager handles YubiKey interactions for key storage and authentication.
+// Manager handles YubiKey interactions via ykman CLI.
 type Manager struct {
-	connected bool
+	ykmanPath string
+	gpgPath   string
 }
 
-// NewManager creates a new YubiKey manager.
+// NewManager creates a new YubiKey manager, locating required CLI tools.
 func NewManager() *Manager {
-	return &Manager{}
+	ykman, _ := exec.LookPath("ykman")
+	if ykman == "" {
+		ykman = "/opt/homebrew/bin/ykman"
+	}
+	gpg, _ := exec.LookPath("gpg")
+	if gpg == "" {
+		gpg = "/opt/homebrew/bin/gpg"
+	}
+	return &Manager{
+		ykmanPath: ykman,
+		gpgPath:   gpg,
+	}
 }
 
-// Detect checks if a YubiKey is connected.
-func (m *Manager) Detect() error {
-	// TODO: use piv-go or equivalent to detect YubiKey
-	return fmt.Errorf("not implemented")
+// Detect checks if a YubiKey is connected and returns its info.
+func (m *Manager) Detect() (*models.YubiKeyInfo, error) {
+	out, err := exec.Command(m.ykmanPath, "info").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("ykman info failed: %w", err)
+	}
+
+	info := &models.YubiKeyInfo{}
+	output := string(out)
+
+	re := regexp.MustCompile(`Serial number:\s+(\d+)`)
+	if match := re.FindStringSubmatch(output); len(match) > 1 {
+		if serial, err := strconv.ParseUint(match[1], 10, 32); err == nil {
+			info.Serial = uint32(serial)
+		}
+	}
+
+	re = regexp.MustCompile(`Firmware version:\s+(.+)`)
+	if match := re.FindStringSubmatch(output); len(match) > 1 {
+		info.Version = strings.TrimSpace(match[1])
+	}
+
+	re = regexp.MustCompile(`Form factor:\s+(.+)`)
+	if match := re.FindStringSubmatch(output); len(match) > 1 {
+		info.FormFactor = strings.TrimSpace(match[1])
+	}
+
+	return info, nil
 }
 
-// IsConnected returns whether a YubiKey is currently detected.
+// IsConnected returns true if a YubiKey is currently detected.
 func (m *Manager) IsConnected() bool {
-	return m.connected
+	_, err := m.Detect()
+	return err == nil
 }
 
-// StorePrivateKey stores a WireGuard private key on the YubiKey.
-func (m *Manager) StorePrivateKey(slot uint32, privateKey []byte) error {
-	// TODO: implement PIV key storage
-	return fmt.Errorf("not implemented")
-}
+// ExportAndDecrypt exports an encrypted config from YubiKey PIV storage and decrypts it with GPG.
+// Replicates: ykman piv objects export <tag> - -P <pin> | gpg --decrypt
+func (m *Manager) ExportAndDecrypt(tag, pin string) (string, error) {
+	// Step 1: export from YubiKey PIV
+	exportCmd := exec.Command(m.ykmanPath, "piv", "objects", "export", tag, "-", "-P", pin)
+	exportOut, err := exportCmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("ykman export failed: %w", err)
+	}
 
-// RetrievePrivateKey retrieves a WireGuard private key from the YubiKey.
-func (m *Manager) RetrievePrivateKey(slot uint32, pin string) ([]byte, error) {
-	// TODO: implement PIV key retrieval
-	return nil, fmt.Errorf("not implemented")
-}
+	// Step 2: decrypt with GPG using the same PIN as passphrase
+	gpgCmd := exec.Command(m.gpgPath,
+		"--batch",
+		"--pinentry-mode", "loopback",
+		"--passphrase", pin,
+		"--decrypt",
+		"--no-auto-check-trustdb",
+	)
+	gpgCmd.Stdin = strings.NewReader(string(exportOut))
+	decrypted, err := gpgCmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("gpg decrypt failed: %w", err)
+	}
 
-// ListSlots lists used key slots on the YubiKey.
-func (m *Manager) ListSlots() ([]uint32, error) {
-	// TODO: implement slot listing
-	return nil, fmt.Errorf("not implemented")
+	return string(decrypted), nil
 }

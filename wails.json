@@ -1,0 +1,14 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "WG YubiKey Manager",
+  "outputfilename": "wg-yubikey-manager",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "frontend:dir": ".",
+  "wailsjsdir": "./frontend/src",
+  "author": {
+    "name": "razqqm"
+  }
+}

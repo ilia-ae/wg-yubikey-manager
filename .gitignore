@@ -28,6 +28,11 @@ coverage.txt
 # Go
 vendor/
 
+# Wails
+frontend/dist/
+frontend/node_modules/
+frontend/wailsjs/
+
 # Config (may contain secrets)
 *.key
 *.pem
