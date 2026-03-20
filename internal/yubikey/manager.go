@@ -62,6 +62,16 @@ func (m *Manager) Detect() (*models.YubiKeyInfo, error) {
 	return info, nil
 }
 
+// YkmanPath returns the path to the ykman binary.
+func (m *Manager) YkmanPath() string {
+	return m.ykmanPath
+}
+
+// GpgPath returns the path to the gpg binary.
+func (m *Manager) GpgPath() string {
+	return m.gpgPath
+}
+
 // IsConnected returns true if a YubiKey is currently detected.
 func (m *Manager) IsConnected() bool {
 	_, err := m.Detect()

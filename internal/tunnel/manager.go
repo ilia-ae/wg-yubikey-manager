@@ -36,9 +36,9 @@ func (m *Manager) Connect(name string, cfg *models.WireGuardConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// If there's an existing tunnel (e.g. leftover from crash), kill it first
+	// If there's an existing tunnel (e.g. leftover from crash), clear state
 	if m.active != nil {
-		m.forceCleanup()
+		m.active = nil
 	}
 
 	address := cfg.Interface.Address
@@ -182,9 +182,16 @@ func (m *Manager) DetectExisting() {
 	}
 }
 
-// forceCleanup kills wireguard-go without sudo (best-effort).
-func (m *Manager) forceCleanup() {
-	m.active = nil
+// SetActive sets the active tunnel state (called after successful connect).
+func (m *Manager) SetActive(name, iface, endpoint string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.active = &ActiveTunnel{
+		Name:        name,
+		Interface:   iface,
+		Endpoint:    endpoint,
+		ConnectedAt: time.Now(),
+	}
 }
 
 // escapeForShell escapes single quotes in a string for safe use in shell.
