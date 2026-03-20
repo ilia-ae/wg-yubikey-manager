@@ -101,3 +101,31 @@ func ParseConfig(content string) (*models.WireGuardConfig, error) {
 
 	return cfg, nil
 }
+
+// ValidateConfig checks that a WireGuard config text has all required fields.
+func ValidateConfig(content string) error {
+	cfg, err := ParseConfig(content)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	if cfg.Interface.PrivateKey == "" {
+		missing = append(missing, "PrivateKey")
+	}
+	if cfg.Interface.Address == "" {
+		missing = append(missing, "Address")
+	}
+	if cfg.Peer.PublicKey == "" {
+		missing = append(missing, "PublicKey")
+	}
+	if cfg.Peer.Endpoint == "" {
+		missing = append(missing, "Endpoint")
+	}
+	if cfg.Peer.AllowedIPs == "" {
+		missing = append(missing, "AllowedIPs")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing required fields: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}

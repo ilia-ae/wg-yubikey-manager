@@ -1,22 +1,37 @@
 package models
 
-// TunnelDefinition maps a tunnel name to a YubiKey PIV object tag.
 type TunnelDefinition struct {
 	Name string `json:"name"`
-	Tag  string `json:"tag"` // PIV object tag, e.g. "5f0001"
+	Tag  string `json:"tag"`
 }
 
-// TunnelInfo is the full tunnel state sent to the frontend.
 type TunnelInfo struct {
-	Name        string `json:"name"`
-	Tag         string `json:"tag"`
-	Status      string `json:"status"`       // "disconnected", "connecting", "connected"
-	Interface   string `json:"interface"`     // e.g. "utun4"
-	Endpoint    string `json:"endpoint"`
-	ConnectedAt string `json:"connected_at"`
+	Name          string `json:"name"`
+	Tag           string `json:"tag"`
+	Status        string `json:"status"`
+	Interface     string `json:"interface"`
+	Endpoint      string `json:"endpoint"`
+	ConnectedAt   string `json:"connected_at"`
+	Uptime        string `json:"uptime"`
+	LastHandshake string `json:"last_handshake"`
+	TransferRx    string `json:"transfer_rx"`
+	TransferTx    string `json:"transfer_tx"`
+	PingMs        string `json:"ping_ms"`
+	PingTarget    string `json:"ping_target"`
+	PublicKey     string `json:"public_key"`
+	PeerKey       string `json:"peer_key"`
+	ListenPort    string `json:"listen_port"`
+	AllowedIPs    string `json:"allowed_ips"`
+	LocalIP       string `json:"local_ip"`
 }
 
-// AppStatus is the full application state sent to the frontend.
+type TokenInfo struct {
+	UsedSlots  int                `json:"used_slots"`
+	FreeSlots  int                `json:"free_slots"`
+	TotalSlots int                `json:"total_slots"`
+	Configs    []TunnelDefinition `json:"configs"`
+}
+
 type AppStatus struct {
 	YubiKeyConnected bool         `json:"yubikey_connected"`
 	ActiveTunnel     *TunnelInfo  `json:"active_tunnel"`

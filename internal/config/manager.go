@@ -36,14 +36,6 @@ func NewManager() (*Manager, error) {
 		return nil, err
 	}
 
-	// Seed default tunnel if none exist
-	if len(m.tunnels) == 0 {
-		m.tunnels = []models.TunnelDefinition{
-			{Name: "home", Tag: "5f0001"},
-		}
-		_ = m.saveTunnels()
-	}
-
 	return m, nil
 }
 

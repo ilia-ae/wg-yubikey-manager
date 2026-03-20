@@ -7,10 +7,10 @@
 
     const dispatch = createEventDispatcher();
     let pin = '';
-    let inputEl;
+    let pinEl;
 
     onMount(() => {
-        if (inputEl) inputEl.focus();
+        if (pinEl) pinEl.focus();
     });
 
     function submit() {
@@ -30,9 +30,8 @@
     <!-- svelte-ignore a11y-no-static-element-interactions -->
     <div class="modal" on:keydown={handleKeydown}>
         <div class="modal-icon">&#x1f511;</div>
-        <h2>YubiKey Authentication</h2>
-        <p>Enter your YubiKey PIN to connect to <strong>{tunnelName}</strong>.<br/>
-        <span style="font-size:11px; opacity:0.6;">After this, macOS will ask for your admin password.</span></p>
+        <h2>Connect to {tunnelName}</h2>
+        <p>Enter your YubiKey PIN to establish the VPN tunnel.</p>
 
         {#if error}
             <div class="error-msg">{error}</div>
@@ -41,10 +40,10 @@
         <div class="input-wrapper">
             <span class="input-icon">&#x1f512;</span>
             <input
-                bind:this={inputEl}
+                bind:this={pinEl}
                 bind:value={pin}
                 type="password"
-                placeholder="Enter PIN"
+                placeholder="YubiKey PIN"
                 disabled={loading}
                 autocomplete="off"
             />
@@ -59,7 +58,7 @@
                     <span class="spinner"></span>
                     Connecting...
                 {:else}
-                    Authenticate & Connect
+                    Connect
                 {/if}
             </button>
         </div>

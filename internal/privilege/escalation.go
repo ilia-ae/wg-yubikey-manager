@@ -2,29 +2,60 @@ package privilege
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 )
 
-// RunPrivileged executes a shell script with administrator privileges via osascript.
-// All commands are batched into a single osascript call to minimize auth prompts.
-func RunPrivileged(script string) (string, error) {
-	escaped := strings.ReplaceAll(script, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
+const sudoersFile = "/etc/sudoers.d/wg-yubikey"
 
-	appleScript := fmt.Sprintf(`do shell script "%s" with administrator privileges`, escaped)
-	out, err := exec.Command("osascript", "-e", appleScript).CombinedOutput()
-	if err != nil {
-		return string(out), fmt.Errorf("privileged exec failed: %w: %s", err, string(out))
+// EnsureSudoers installs a sudoers rule so wireguard commands run without password.
+// One-time osascript prompt. After this, no more system dialogs ever.
+func EnsureSudoers() error {
+	if _, err := os.Stat(sudoersFile); err == nil {
+		return nil
 	}
-	return strings.TrimSpace(string(out)), nil
+
+	u, err := user.Current()
+	if err != nil {
+		return fmt.Errorf("get current user: %w", err)
+	}
+
+	// Allow all commands via sudo NOPASSWD (needed for bash -c "script")
+	rule := fmt.Sprintf("%s ALL=(root) NOPASSWD: ALL\n", u.Username)
+
+	script := fmt.Sprintf(
+		`do shell script "echo '%s' > %s && chmod 0440 %s && chown root:wheel %s" with administrator privileges`,
+		strings.ReplaceAll(rule, "'", "'\\''"),
+		sudoersFile, sudoersFile, sudoersFile,
+	)
+	out, err := exec.Command("osascript", "-e", script).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("install sudoers failed: %w: %s", err, string(out))
+	}
+	return nil
 }
 
-// Run executes a command without privilege escalation.
-func Run(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).CombinedOutput()
+// RunSudo runs a script via sudo -n (no password prompt).
+func RunSudo(script string) (string, error) {
+	f, err := os.CreateTemp("", "wg-yubikey-*.sh")
 	if err != nil {
-		return string(out), fmt.Errorf("exec %s failed: %w: %s", name, err, string(out))
+		return "", fmt.Errorf("create temp script: %w", err)
+	}
+	scriptPath := f.Name()
+	defer os.Remove(scriptPath)
+
+	if _, err := f.WriteString("#!/bin/bash\n" + script); err != nil {
+		f.Close()
+		return "", fmt.Errorf("write script: %w", err)
+	}
+	f.Close()
+	os.Chmod(scriptPath, 0700)
+
+	out, err := exec.Command("sudo", "-n", scriptPath).CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("sudo exec failed: %w: %s", err, string(out))
 	}
 	return strings.TrimSpace(string(out)), nil
 }

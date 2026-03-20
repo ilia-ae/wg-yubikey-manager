@@ -24,11 +24,10 @@
     }
 
     async function removeTunnel(name) {
-        if (!confirm(`Remove tunnel "${name}"?`)) return;
         try {
             await window.go.app.App.RemoveTunnel(name);
         } catch (e) {
-            alert('Error: ' + e);
+            console.error('Remove failed:', e);
         }
     }
 
