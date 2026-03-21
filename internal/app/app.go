@@ -440,7 +440,13 @@ func (a *App) updateTrayMenu() {
 		if active != nil && active.Name == d.Name {
 			item.Connected = true
 			item.Iface = active.Interface
+			item.Endpoint = active.Endpoint
 			activeName = d.Name
+			if a.stats != nil {
+				item.LocalIP = a.stats.LocalIP
+				item.Uptime = formatDuration(time.Since(active.ConnectedAt))
+				item.Ping = a.stats.PingMs
+			}
 		}
 		items = append(items, item)
 	}

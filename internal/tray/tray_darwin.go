@@ -91,19 +91,15 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
         [statusMenu removeAllItems];
 
         // Status header
-        if (active.length > 0) {
-            statusItem.button.title = @"\u25A0";
-            [statusMenu addItemWithTitle:[NSString stringWithFormat:@"\u25A0 %@", active] action:nil keyEquivalent:@""];
-        } else {
-            statusItem.button.title = @"\u25A1";
-            [statusMenu addItemWithTitle:@"Disconnected" action:nil keyEquivalent:@""];
-        }
-
-        [statusMenu addItem:[NSMenuItem separatorItem]];
-
         // Parse tunnels
         NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
         NSArray *tunnels = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+
+        if (active.length > 0) {
+            statusItem.button.title = @"\u25A0";
+        } else {
+            statusItem.button.title = @"\u25A1";
+        }
 
         if (tunnels && tunnels.count > 0) {
             for (NSDictionary *t in tunnels) {
@@ -112,21 +108,41 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
                 NSString *iface = t[@"iface"];
 
                 if (connected) {
-                    NSString *title = [NSString stringWithFormat:@"\u25A0 %@ (%@)", name, iface ?: @""];
+                    NSString *title = [NSString stringWithFormat:@"\u25A0 %@  \u2014  Disconnect", name];
                     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
                         action:@selector(disconnectTunnel:) keyEquivalent:@""];
                     item.target = menuHandler;
                     [statusMenu addItem:item];
+
+                    // Update tooltip with connection details
+                    NSString *endpoint = t[@"endpoint"] ?: @"";
+                    NSString *localIP = t[@"local_ip"] ?: @"";
+                    NSString *uptime = t[@"uptime"] ?: @"";
+                    NSString *ping = t[@"ping"] ?: @"";
+                    NSMutableString *tip = [NSMutableString stringWithFormat:@"%@ on %@", name, iface ?: @""];
+                    if (localIP.length > 0) [tip appendFormat:@"\nIP: %@", localIP];
+                    if (endpoint.length > 0) [tip appendFormat:@"\nEndpoint: %@", endpoint];
+                    if (uptime.length > 0) [tip appendFormat:@"\nUptime: %@", uptime];
+                    if (ping.length > 0) [tip appendFormat:@"\nPing: %@", ping];
+                    statusItem.button.toolTip = tip;
                 } else {
-                    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:name
+                    NSString *title = [NSString stringWithFormat:@"\u25A1 %@  \u2014  Connect", name];
+                    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
                         action:@selector(connectTunnel:) keyEquivalent:@""];
                     item.target = menuHandler;
                     item.representedObject = name;
                     [statusMenu addItem:item];
                 }
             }
-            [statusMenu addItem:[NSMenuItem separatorItem]];
+        } else {
+            [statusMenu addItemWithTitle:@"No tunnels" action:nil keyEquivalent:@""];
         }
+
+        if (active.length == 0) {
+            statusItem.button.toolTip = @"WG YubiKey Manager — Disconnected";
+        }
+
+        [statusMenu addItem:[NSMenuItem separatorItem]];
 
         NSMenuItem *s = [[NSMenuItem alloc] initWithTitle:@"Settings..."
             action:@selector(showSettings:) keyEquivalent:@","];
@@ -165,9 +181,13 @@ type DisconnectFunc func() error
 
 // TunnelMenuItem represents a tunnel in the tray menu.
 type TunnelMenuItem struct {
-	Name      string `json:"name"`
-	Connected bool   `json:"connected"`
-	Iface     string `json:"iface"`
+	Name     string `json:"name"`
+	Connected bool  `json:"connected"`
+	Iface    string `json:"iface"`
+	Endpoint string `json:"endpoint"`
+	LocalIP  string `json:"local_ip"`
+	Uptime   string `json:"uptime"`
+	Ping     string `json:"ping"`
 }
 
 var (
