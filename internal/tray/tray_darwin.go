@@ -85,8 +85,7 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
     NSString *json = [[NSString stringWithUTF8String:tunnelsJSON] copy];
     NSString *active = activeName ? [[NSString stringWithUTF8String:activeName] copy] : @"";
 
-    // Delay rebuild to let any active menu interaction finish
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    dispatch_async(dispatch_get_main_queue(), ^{
         if (!statusMenu || !menuHandler) return;
 
         [statusMenu removeAllItems];
@@ -188,17 +187,22 @@ func Init() {
 }
 
 // UpdateMenu rebuilds the tray menu with current tunnel state.
+// Memory is freed inside C after dispatch_after copies the strings.
 func UpdateMenu(tunnels []TunnelMenuItem, activeName string) {
 	data, _ := json.Marshal(tunnels)
+	// C.rebuildMenuFromJSON copies strings into NSString immediately,
+	// so we can free after the call returns
 	cJSON := C.CString(string(data))
-	defer C.free(unsafe.Pointer(cJSON))
-
 	var cActive *C.char
 	if activeName != "" {
 		cActive = C.CString(activeName)
-		defer C.free(unsafe.Pointer(cActive))
 	}
 	C.rebuildMenuFromJSON(cJSON, cActive)
+	// Free AFTER the C function returns (it already copied to NSString)
+	C.free(unsafe.Pointer(cJSON))
+	if cActive != nil {
+		C.free(unsafe.Pointer(cActive))
+	}
 }
 
 var showWindowFn func()

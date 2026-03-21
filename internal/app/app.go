@@ -192,7 +192,7 @@ func (a *App) Connect(tunnelName, pin string) error {
 	a.tunnel.SetActive(tunnelName, utun, endpoint)
 	a.stats = nil
 	go a.refreshStats()
-	a.emitStatus()
+	go a.emitStatusDeferred()
 	return nil
 }
 
@@ -205,8 +205,14 @@ func (a *App) Disconnect() error {
 	_, _ = privilege.RunSudo(script)
 	a.tunnel.SetActive("", "", "")
 	a.stats = nil
-	a.emitStatus()
+	go a.emitStatusDeferred()
 	return nil
+}
+
+// emitStatusDeferred waits briefly then updates tray from a clean goroutine.
+func (a *App) emitStatusDeferred() {
+	time.Sleep(500 * time.Millisecond)
+	a.emitStatus()
 }
 
 func (a *App) GetStatus() models.AppStatus {
