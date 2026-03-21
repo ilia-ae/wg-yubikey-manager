@@ -60,6 +60,7 @@ func (a *App) Startup(ctx context.Context) {
 	if err := privilege.EnsureSudoers(); err != nil {
 		log.Printf("sudoers setup: %v", err)
 	}
+	tray.Init()
 }
 
 func (a *App) Shutdown(ctx context.Context) { log.Println("Shutting down") }
@@ -366,8 +367,14 @@ func (a *App) DeleteFromToken(pin, name string) error {
 }
 
 func (a *App) emitStatus() {
+	status := a.GetStatus()
 	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "status:update", a.GetStatus())
+		wailsRuntime.EventsEmit(a.ctx, "status:update", status)
+	}
+	if status.ActiveTunnel != nil {
+		tray.UpdateStatus(true, status.ActiveTunnel.Name)
+	} else {
+		tray.UpdateStatus(false, "")
 	}
 }
 

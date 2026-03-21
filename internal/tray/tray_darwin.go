@@ -53,15 +53,17 @@ import "C"
 // Must be called after NSApplication is running (e.g. from Wails OnStartup).
 func Init() {
 	C.createStatusItem()
+	// Set initial state
+	C.updateStatusItemTitle(C.CString("VPN ○"))
 }
 
 // UpdateStatus updates the menu bar icon text and status.
 func UpdateStatus(connected bool, tunnelName string) {
 	if connected {
-		C.updateStatusItemTitle(C.CString("🟢"))
+		C.updateStatusItemTitle(C.CString("VPN ●"))
 		C.updateStatusMenuFirstItem(C.CString("Connected: " + tunnelName))
 	} else {
-		C.updateStatusItemTitle(C.CString("⚪"))
+		C.updateStatusItemTitle(C.CString("VPN ○"))
 		C.updateStatusMenuFirstItem(C.CString("Disconnected"))
 	}
 }
