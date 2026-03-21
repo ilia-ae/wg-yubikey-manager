@@ -411,6 +411,15 @@ func (a *App) GetNextFreeSlot(pin string) (string, error) {
 	return "", fmt.Errorf("no free slots")
 }
 
+// ReEncryptTunnel re-encrypts a tunnel config with symmetric encryption using PIN.
+func (a *App) ReEncryptTunnel(pin, name string) error {
+	def, err := a.config.GetTunnel(name)
+	if err != nil {
+		return fmt.Errorf("tunnel not found: %w", err)
+	}
+	return a.yubikey.ReEncryptSymmetric(def.Tag, pin)
+}
+
 // DeleteFromToken removes a config from YubiKey and local config.
 func (a *App) DeleteFromToken(pin, name string) error {
 	if err := a.yubikey.DeleteConfig(pin, name); err != nil {

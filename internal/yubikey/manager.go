@@ -95,6 +95,64 @@ func (m *Manager) ExportAndDecrypt(tag, pin string) (string, error) {
 	return string(decrypted), nil
 }
 
+// ReEncryptSymmetric decrypts a config (any GPG encryption) and re-encrypts
+// with symmetric AES256 using the PIN as passphrase. Writes back to same slot.
+func (m *Manager) ReEncryptSymmetric(tag, pin string) error {
+	// Step 1: Export raw encrypted blob
+	exportCmd := exec.Command(m.ykmanPath, "piv", "objects", "export", tag, "-")
+	exportOut, err := exportCmd.Output()
+	if err != nil {
+		return fmt.Errorf("ykman export failed: %w", err)
+	}
+
+	// Step 2: Decrypt (supports both asymmetric and symmetric)
+	releaseYubiKey()
+	gpgDecrypt := exec.Command(m.gpgPath,
+		"--batch", "--pinentry-mode", "loopback",
+		"--passphrase", pin, "--decrypt",
+		"--no-auto-check-trustdb",
+	)
+	gpgDecrypt.Stdin = strings.NewReader(string(exportOut))
+	plaintext, err := gpgDecrypt.Output()
+	releaseYubiKey()
+	if err != nil {
+		return fmt.Errorf("decrypt failed: %w", err)
+	}
+
+	// Step 3: Re-encrypt with symmetric AES256 using PIN
+	gpgEncrypt := exec.Command(m.gpgPath,
+		"--batch", "--yes", "--pinentry-mode", "loopback",
+		"--passphrase", pin,
+		"--symmetric", "--cipher-algo", "AES256",
+		"--no-auto-check-trustdb",
+	)
+	gpgEncrypt.Stdin = strings.NewReader(string(plaintext))
+	encrypted, err := gpgEncrypt.Output()
+	releaseYubiKey()
+	if err != nil {
+		return fmt.Errorf("symmetric encrypt failed: %w", err)
+	}
+
+	// Step 4: Write back to YubiKey
+	tmpFile, err := os.CreateTemp("", "wg-reencrypt-*.gpg")
+	if err != nil {
+		return fmt.Errorf("temp file: %w", err)
+	}
+	defer os.Remove(tmpFile.Name())
+	if _, err := tmpFile.Write(encrypted); err != nil {
+		tmpFile.Close()
+		return fmt.Errorf("write temp: %w", err)
+	}
+	tmpFile.Close()
+
+	importCmd := exec.Command(m.ykmanPath, "piv", "objects", "import", tag, tmpFile.Name(), "-P", pin)
+	if out, err := importCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ykman import failed: %s %w", string(out), err)
+	}
+
+	return nil
+}
+
 // --- Registry operations ---
 
 // LoadRegistry reads the config registry from the YubiKey (slot 5fc10f).
