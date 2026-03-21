@@ -16,7 +16,7 @@ static NSMenu *statusMenu = nil;
 
 // ── Menu handler ──────────────────────────────────────────────
 
-@interface WGMenuHandler : NSObject <NSWindowDelegate>
+@interface WGMenuHandler : NSObject
 - (void)connectTunnel:(NSMenuItem *)sender;
 - (void)disconnectTunnel:(id)sender;
 - (void)showSettings:(id)sender;
@@ -26,7 +26,7 @@ static NSMenu *statusMenu = nil;
 @implementation WGMenuHandler
 
 - (void)connectTunnel:(NSMenuItem *)sender {
-    NSString *name = sender.representedObject;
+    NSString *name = [sender.representedObject copy];
     if (!name) return;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         goTrayConnect((char *)[name UTF8String]);
@@ -40,23 +40,13 @@ static NSMenu *statusMenu = nil;
 }
 
 - (void)showSettings:(id)sender {
-    NSArray *windows = [[NSApplication sharedApplication] windows];
-    for (NSWindow *w in windows) {
-        if (w.canBecomeMainWindow) {
-            [w makeKeyAndOrderFront:nil];
-            break;
-        }
-    }
-    [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        goTrayShowSettings();
+    });
 }
 
 - (void)quitApp:(id)sender {
     [[NSApplication sharedApplication] terminate:nil];
-}
-
-- (BOOL)windowShouldClose:(NSWindow *)sender {
-    [sender orderOut:nil];
-    return NO;
 }
 @end
 
@@ -71,7 +61,7 @@ void createStatusItem() {
 
         statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
         [statusItem retain];
-        statusItem.button.title = @"\u25CB";
+        statusItem.button.title = @"\u25A1";
         statusItem.button.toolTip = @"WG YubiKey Manager";
 
         statusMenu = [[NSMenu alloc] init];
@@ -85,15 +75,6 @@ void createStatusItem() {
 
         statusItem.menu = statusMenu;
 
-        // Intercept window close
-        NSArray *windows = [[NSApplication sharedApplication] windows];
-        for (NSWindow *w in windows) {
-            if (w.canBecomeMainWindow) {
-                w.delegate = menuHandler;
-                break;
-            }
-        }
-
         NSLog(@"WG YubiKey Manager: tray ready");
     });
 }
@@ -101,20 +82,21 @@ void createStatusItem() {
 // ── Rebuild menu dynamically ─────────────────────────────────
 
 void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
-    NSString *json = [NSString stringWithUTF8String:tunnelsJSON];
-    NSString *active = activeName ? [NSString stringWithUTF8String:activeName] : @"";
+    NSString *json = [[NSString stringWithUTF8String:tunnelsJSON] copy];
+    NSString *active = activeName ? [[NSString stringWithUTF8String:activeName] copy] : @"";
 
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // Delay rebuild to let any active menu interaction finish
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (!statusMenu || !menuHandler) return;
 
         [statusMenu removeAllItems];
 
         // Status header
         if (active.length > 0) {
-            statusItem.button.title = @"\u25CF";
-            [statusMenu addItemWithTitle:[NSString stringWithFormat:@"\u25CF %@", active] action:nil keyEquivalent:@""];
+            statusItem.button.title = @"\u25A0";
+            [statusMenu addItemWithTitle:[NSString stringWithFormat:@"\u25A0 %@", active] action:nil keyEquivalent:@""];
         } else {
-            statusItem.button.title = @"\u25CB";
+            statusItem.button.title = @"\u25A1";
             [statusMenu addItemWithTitle:@"Disconnected" action:nil keyEquivalent:@""];
         }
 
@@ -131,7 +113,7 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
                 NSString *iface = t[@"iface"];
 
                 if (connected) {
-                    NSString *title = [NSString stringWithFormat:@"\u25CF %@ (%@)", name, iface ?: @""];
+                    NSString *title = [NSString stringWithFormat:@"\u25A0 %@ (%@)", name, iface ?: @""];
                     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
                         action:@selector(disconnectTunnel:) keyEquivalent:@""];
                     item.target = menuHandler;
@@ -165,39 +147,14 @@ void showMainWindow() {
     });
 }
 
-// ── AppleScript PIN dialog ───────────────────────────────────
-
-char* askPinDialog(const char *tunnelName) {
-    NSString *name = [NSString stringWithUTF8String:tunnelName];
-    NSString *script = [NSString stringWithFormat:
-        @"tell application \"System Events\"\n"
-        @"  display dialog \"Enter YubiKey PIN to connect to %@:\" "
-        @"default answer \"\" with hidden answer "
-        @"with title \"WG YubiKey Manager\"\n"
-        @"  return text returned of result\n"
-        @"end tell", name];
-
-    __block char *result = NULL;
-
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        NSAppleScript *as = [[NSAppleScript alloc] initWithSource:script];
-        NSDictionary *err = nil;
-        NSAppleEventDescriptor *out = [as executeAndReturnError:&err];
-        if (out && !err) {
-            NSString *pin = [out stringValue];
-            if (pin && pin.length > 0) {
-                result = strdup([pin UTF8String]);
-            }
-        }
-    });
-
-    return result;
-}
 */
 import "C"
 
 import (
 	"encoding/json"
+	"fmt"
+	"os/exec"
+	"strings"
 	"unsafe"
 )
 
@@ -244,21 +201,30 @@ func UpdateMenu(tunnels []TunnelMenuItem, activeName string) {
 	C.rebuildMenuFromJSON(cJSON, cActive)
 }
 
-// ShowWindow brings the settings window to front.
-func ShowWindow() {
-	C.showMainWindow()
+var showWindowFn func()
+
+// SetShowWindow sets the function to show the settings window.
+func SetShowWindow(fn func()) {
+	showWindowFn = fn
 }
 
-// AskPin shows a native macOS PIN dialog and returns the entered PIN.
-func AskPin(tunnelName string) string {
-	cName := C.CString(tunnelName)
-	defer C.free(unsafe.Pointer(cName))
-
-	cPin := C.askPinDialog(cName)
-	if cPin == nil {
-		return ""
+// ShowWindow brings the settings window to front.
+func ShowWindow() {
+	if showWindowFn != nil {
+		showWindowFn()
 	}
-	pin := C.GoString(cPin)
-	C.free(unsafe.Pointer(cPin))
-	return pin
+}
+
+// AskPin shows a native macOS PIN dialog via osascript subprocess.
+func AskPin(tunnelName string) string {
+	script := fmt.Sprintf(
+		`tell application "System Events" to return text returned of (display dialog "Enter YubiKey PIN to connect to %s:" default answer "" with hidden answer with title "WG YubiKey Manager")`,
+		tunnelName,
+	)
+	cmd := exec.Command("osascript", "-e", script)
+	out, err := cmd.Output()
+	if err != nil {
+		return "" // user cancelled or error
+	}
+	return strings.TrimSpace(string(out))
 }

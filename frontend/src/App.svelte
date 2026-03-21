@@ -30,6 +30,7 @@
     }
 
     onMount(() => {
+        window.go.app.App.MarkWindowReady();
         refreshStatus();
         if (window.runtime && window.runtime.EventsOn) {
             window.runtime.EventsOn('status:update', (s) => {

@@ -13,6 +13,14 @@ import (
 )
 
 const registryTag = "5fc10f" // retired PIV data object for config registry
+
+// releaseYubiKey kills scdaemon so gpg-agent releases the smart card.
+// Without this, the YubiKey stays locked after gpg operations.
+func releaseYubiKey() {
+	if gpgconf, err := exec.LookPath("gpgconf"); err == nil {
+		exec.Command(gpgconf, "--kill", "scdaemon").Run()
+	}
+}
 const maxSlots = 255         // 5f0001 to 5f00ff
 
 type Manager struct {
@@ -75,6 +83,7 @@ func (m *Manager) ExportAndDecrypt(tag, pin string) (string, error) {
 	)
 	gpgCmd.Stdin = strings.NewReader(string(exportOut))
 	decrypted, err := gpgCmd.Output()
+	releaseYubiKey()
 	if err != nil {
 		return "", fmt.Errorf("gpg decrypt failed: %w", err)
 	}
@@ -222,6 +231,7 @@ func (m *Manager) ImportConfig(pin, name, configText string) (*models.TunnelDefi
 	)
 	gpgCmd.Stdin = strings.NewReader(configText)
 	encrypted, err := gpgCmd.Output()
+	releaseYubiKey()
 	if err != nil {
 		return nil, fmt.Errorf("gpg encrypt failed: %w", err)
 	}

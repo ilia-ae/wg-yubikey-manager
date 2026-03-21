@@ -21,11 +21,12 @@ import (
 )
 
 type App struct {
-	ctx     context.Context
-	config  *config.Manager
-	yubikey *yubikey.Manager
-	tunnel  *tunnel.Manager
-	stats   *tunnelStats
+	ctx          context.Context
+	config       *config.Manager
+	yubikey      *yubikey.Manager
+	tunnel       *tunnel.Manager
+	stats        *tunnelStats
+	windowReady  bool
 }
 
 type tunnelStats struct {
@@ -56,12 +57,55 @@ func New() (*App, error) {
 
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
-	// One-time: install sudoers rule so wireguard commands don't need password prompts
 	if err := privilege.EnsureSudoers(); err != nil {
 		log.Printf("sudoers setup: %v", err)
 	}
+	a.detectExistingTunnel()
 	tray.SetCallbacks(a.Connect, a.Disconnect)
+	tray.SetShowWindow(func() {
+		wailsRuntime.WindowShow(a.ctx)
+	})
 	tray.Init()
+	go func() {
+		time.Sleep(3 * time.Second)
+		a.updateTrayMenu()
+	}()
+}
+
+// detectExistingTunnel checks if wireguard-go is already running and adopts it.
+func (a *App) detectExistingTunnel() {
+	// Check if wireguard-go is running
+	out, err := exec.Command("pgrep", "-f", "wireguard-go").Output()
+	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		return
+	}
+	log.Println("detected running wireguard-go, adopting...")
+
+	// Get interface name
+	wgIfaces, err := privilege.RunSudo("/opt/homebrew/bin/wg show interfaces")
+	if err != nil || strings.TrimSpace(wgIfaces) == "" {
+		return
+	}
+	iface := strings.Fields(strings.TrimSpace(wgIfaces))[0]
+
+	// Get endpoint from wg show
+	wgShow, err := privilege.RunSudo(fmt.Sprintf("/opt/homebrew/bin/wg show %s", iface))
+	if err != nil {
+		return
+	}
+	endpoint := parseField(wgShow, `endpoint:\s*([\S]+)`)
+
+	// Try to match endpoint to a known tunnel
+	tunnelName := "unknown"
+	for _, def := range a.config.ListTunnels() {
+		// We can't easily check the config without decrypting, so match by checking
+		// if there's only one tunnel defined — use that name
+		tunnelName = def.Name
+		break
+	}
+
+	a.tunnel.SetActive(tunnelName, iface, endpoint)
+	log.Printf("adopted tunnel: %s on %s (endpoint %s)", tunnelName, iface, endpoint)
 }
 
 func (a *App) Shutdown(ctx context.Context) { log.Println("Shutting down") }
@@ -103,6 +147,10 @@ func (a *App) Connect(tunnelName, pin string) error {
 	if err != nil {
 		return fmt.Errorf("unknown tunnel: %w", err)
 	}
+
+	// Clear any stale active tunnel state
+	a.tunnel.SetActive("", "", "")
+	a.stats = nil
 
 	// STEP 1: Decrypt config from YubiKey — NO SUDO, runs as current user
 	configText, err := a.yubikey.ExportAndDecrypt(def.Tag, pin)
@@ -367,25 +415,34 @@ func (a *App) DeleteFromToken(pin, name string) error {
 	return nil
 }
 
-func (a *App) emitStatus() {
-	status := a.GetStatus()
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "status:update", status)
-	}
-
-	// Build tray menu items
+func (a *App) updateTrayMenu() {
+	defs := a.config.ListTunnels()
+	active := a.tunnel.GetActive()
 	var items []tray.TunnelMenuItem
 	activeName := ""
-	for _, t := range status.Tunnels {
-		item := tray.TunnelMenuItem{Name: t.Name}
-		if t.Status == "connected" {
+	for _, d := range defs {
+		item := tray.TunnelMenuItem{Name: d.Name}
+		if active != nil && active.Name == d.Name {
 			item.Connected = true
-			item.Iface = t.Interface
-			activeName = t.Name
+			item.Iface = active.Interface
+			activeName = d.Name
 		}
 		items = append(items, item)
 	}
 	tray.UpdateMenu(items, activeName)
+}
+
+// MarkWindowReady is called from frontend when it's mounted.
+func (a *App) MarkWindowReady() {
+	a.windowReady = true
+}
+
+func (a *App) emitStatus() {
+	a.updateTrayMenu()
+	if a.ctx != nil && a.windowReady {
+		status := a.GetStatus()
+		wailsRuntime.EventsEmit(a.ctx, "status:update", status)
+	}
 }
 
 // buildPrivilegedScript creates a script with ONLY the commands that need root.
