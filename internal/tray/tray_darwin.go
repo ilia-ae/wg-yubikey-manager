@@ -114,17 +114,40 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
                     item.target = menuHandler;
                     [statusMenu addItem:item];
 
-                    // Update tooltip with connection details
+                    // Detail rows in menu (disabled, informational)
                     NSString *endpoint = t[@"endpoint"] ?: @"";
                     NSString *localIP = t[@"local_ip"] ?: @"";
                     NSString *uptime = t[@"uptime"] ?: @"";
                     NSString *ping = t[@"ping"] ?: @"";
-                    NSMutableString *tip = [NSMutableString stringWithFormat:@"%@ on %@", name, iface ?: @""];
-                    if (localIP.length > 0) [tip appendFormat:@"\nIP: %@", localIP];
-                    if (endpoint.length > 0) [tip appendFormat:@"\nEndpoint: %@", endpoint];
-                    if (uptime.length > 0) [tip appendFormat:@"\nUptime: %@", uptime];
-                    if (ping.length > 0) [tip appendFormat:@"\nPing: %@", ping];
-                    statusItem.button.toolTip = tip;
+                    NSDictionary *smallAttrs = @{
+                        NSFontAttributeName: [NSFont systemFontOfSize:11],
+                        NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
+                    };
+
+                    if (localIP.length > 0 || iface.length > 0) {
+                        NSString *line1 = [NSString stringWithFormat:@"    %@ \u2022 %@", localIP ?: @"", iface ?: @""];
+                        NSMenuItem *d1 = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+                        d1.attributedTitle = [[NSAttributedString alloc] initWithString:line1 attributes:smallAttrs];
+                        [statusMenu addItem:d1];
+                    }
+                    if (endpoint.length > 0) {
+                        NSString *line2 = [NSString stringWithFormat:@"    %@", endpoint];
+                        NSMenuItem *d2 = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+                        d2.attributedTitle = [[NSAttributedString alloc] initWithString:line2 attributes:smallAttrs];
+                        [statusMenu addItem:d2];
+                    }
+                    if (ping.length > 0 || uptime.length > 0) {
+                        NSMutableString *line3 = [NSMutableString stringWithString:@"    "];
+                        if (ping.length > 0) [line3 appendFormat:@"Ping: %@", ping];
+                        if (ping.length > 0 && uptime.length > 0) [line3 appendString:@" \u2022 "];
+                        if (uptime.length > 0) [line3 appendFormat:@"Uptime: %@", uptime];
+                        NSMenuItem *d3 = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+                        d3.attributedTitle = [[NSAttributedString alloc] initWithString:line3 attributes:smallAttrs];
+                        [statusMenu addItem:d3];
+                    }
+
+                    // Tooltip too
+                    statusItem.button.toolTip = [NSString stringWithFormat:@"%@ on %@\n%@", name, iface ?: @"", endpoint];
                 } else {
                     NSString *title = [NSString stringWithFormat:@"\u25A1 %@  \u2014  Connect", name];
                     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
