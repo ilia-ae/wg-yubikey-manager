@@ -2,9 +2,22 @@ package tray
 
 /*
 #cgo CFLAGS: -x objective-c
-#cgo LDFLAGS: -framework Cocoa
+#cgo LDFLAGS: -framework Cocoa -framework Carbon
 
 #import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
+
+// Hide dock icon using Carbon TransformProcessType
+void hideDockIcon() {
+    ProcessSerialNumber psn = {0, kCurrentProcess};
+    TransformProcessType(&psn, kProcessTransformToUIElementApplication);
+}
+
+// Show dock icon (for Settings window)
+void showDockIcon() {
+    ProcessSerialNumber psn = {0, kCurrentProcess};
+    TransformProcessType(&psn, kProcessTransformToForegroundApplication);
+}
 
 // Forward declarations of Go callbacks (defined in callbacks_darwin.go)
 extern void goTrayConnect(char *name);
@@ -74,9 +87,6 @@ void createStatusItem() {
         q.target = menuHandler;
 
         statusItem.menu = statusMenu;
-
-        // Override Wails' NSApplicationActivationPolicyRegular to hide from Dock
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 
         NSLog(@"WG YubiKey Manager: tray ready");
     });
@@ -273,11 +283,17 @@ func SetShowWindow(fn func()) {
 	showWindowFn = fn
 }
 
-// ShowWindow brings the settings window to front.
+// ShowWindow brings the settings window to front and shows dock icon.
 func ShowWindow() {
+	C.showDockIcon()
 	if showWindowFn != nil {
 		showWindowFn()
 	}
+}
+
+// HideDockIcon hides the app from Dock (call when window closes).
+func HideDockIcon() {
+	C.hideDockIcon()
 }
 
 // AskPin shows a native macOS PIN dialog via osascript subprocess.
