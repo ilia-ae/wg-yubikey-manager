@@ -75,6 +75,9 @@ void createStatusItem() {
 
         statusItem.menu = statusMenu;
 
+        // Override Wails' NSApplicationActivationPolicyRegular to hide from Dock
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+
         NSLog(@"WG YubiKey Manager: tray ready");
     });
 }
