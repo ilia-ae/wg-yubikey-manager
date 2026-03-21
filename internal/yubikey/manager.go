@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/razqqm/wg-yubikey-manager/pkg/models"
 )
@@ -110,7 +111,7 @@ func (m *Manager) ReEncryptSymmetric(tag, pin string) error {
 	gpgDecrypt := exec.Command(m.gpgPath,
 		"--batch", "--pinentry-mode", "loopback",
 		"--passphrase", pin, "--decrypt",
-		"--no-auto-check-trustdb",
+		"--no-auto-check-trustdb", "--no-symkey-cache",
 	)
 	gpgDecrypt.Stdin = strings.NewReader(string(exportOut))
 	plaintext, err := gpgDecrypt.Output()
@@ -319,7 +320,7 @@ func (m *Manager) ImportConfig(pin, name, configText string) (*models.TunnelDefi
 	}
 
 	// Update registry
-	def := models.TunnelDefinition{Name: name, Tag: tag}
+	def := models.TunnelDefinition{Name: name, Tag: tag, CreatedAt: time.Now().Format("2006-01-02 15:04")}
 	registry = append(registry, def)
 	if err := m.SaveRegistry(pin, registry); err != nil {
 		return nil, fmt.Errorf("config saved to %s but registry update failed: %w", tag, err)

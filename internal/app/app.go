@@ -436,16 +436,20 @@ func (a *App) updateTrayMenu() {
 	var items []tray.TunnelMenuItem
 	activeName := ""
 	for _, d := range defs {
-		item := tray.TunnelMenuItem{Name: d.Name}
+		item := tray.TunnelMenuItem{Name: d.Name, CreatedAt: d.CreatedAt}
 		if active != nil && active.Name == d.Name {
 			item.Connected = true
 			item.Iface = active.Interface
 			item.Endpoint = active.Endpoint
 			activeName = d.Name
+			item.Uptime = formatDuration(time.Since(active.ConnectedAt))
 			if a.stats != nil {
 				item.LocalIP = a.stats.LocalIP
-				item.Uptime = formatDuration(time.Since(active.ConnectedAt))
 				item.Ping = a.stats.PingMs
+				item.Handshake = a.stats.LastHandshake
+				if a.stats.TransferRx != "" || a.stats.TransferTx != "" {
+					item.Transfer = fmt.Sprintf("↓%s ↑%s", a.stats.TransferRx, a.stats.TransferTx)
+				}
 			}
 		}
 		items = append(items, item)

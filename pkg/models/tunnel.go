@@ -1,8 +1,9 @@
 package models
 
 type TunnelDefinition struct {
-	Name string `json:"name"`
-	Tag  string `json:"tag"`
+	Name      string `json:"name"`
+	Tag       string `json:"tag"`
+	CreatedAt string `json:"created_at,omitempty"`
 }
 
 type TunnelInfo struct {

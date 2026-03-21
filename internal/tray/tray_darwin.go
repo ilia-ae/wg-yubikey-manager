@@ -136,6 +136,9 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
                         d2.attributedTitle = [[NSAttributedString alloc] initWithString:line2 attributes:smallAttrs];
                         [statusMenu addItem:d2];
                     }
+                    NSString *handshake = t[@"handshake"] ?: @"";
+                    NSString *transfer = t[@"transfer"] ?: @"";
+
                     if (ping.length > 0 || uptime.length > 0) {
                         NSMutableString *line3 = [NSMutableString stringWithString:@"    "];
                         if (ping.length > 0) [line3 appendFormat:@"Ping: %@", ping];
@@ -144,6 +147,15 @@ void rebuildMenuFromJSON(const char *tunnelsJSON, const char *activeName) {
                         NSMenuItem *d3 = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
                         d3.attributedTitle = [[NSAttributedString alloc] initWithString:line3 attributes:smallAttrs];
                         [statusMenu addItem:d3];
+                    }
+                    if (handshake.length > 0 || transfer.length > 0) {
+                        NSMutableString *line4 = [NSMutableString stringWithString:@"    "];
+                        if (handshake.length > 0) [line4 appendFormat:@"Handshake: %@", handshake];
+                        if (handshake.length > 0 && transfer.length > 0) [line4 appendString:@" \u2022 "];
+                        if (transfer.length > 0) [line4 appendFormat:@"%@", transfer];
+                        NSMenuItem *d4 = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
+                        d4.attributedTitle = [[NSAttributedString alloc] initWithString:line4 attributes:smallAttrs];
+                        [statusMenu addItem:d4];
                     }
 
                     // Tooltip too
@@ -204,13 +216,16 @@ type DisconnectFunc func() error
 
 // TunnelMenuItem represents a tunnel in the tray menu.
 type TunnelMenuItem struct {
-	Name     string `json:"name"`
-	Connected bool  `json:"connected"`
-	Iface    string `json:"iface"`
-	Endpoint string `json:"endpoint"`
-	LocalIP  string `json:"local_ip"`
-	Uptime   string `json:"uptime"`
-	Ping     string `json:"ping"`
+	Name      string `json:"name"`
+	Connected bool   `json:"connected"`
+	Iface     string `json:"iface"`
+	Endpoint  string `json:"endpoint"`
+	LocalIP   string `json:"local_ip"`
+	Uptime    string `json:"uptime"`
+	Ping      string `json:"ping"`
+	Handshake string `json:"handshake"`
+	Transfer  string `json:"transfer"`
+	CreatedAt string `json:"created_at"`
 }
 
 var (
