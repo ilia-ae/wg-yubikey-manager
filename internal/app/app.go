@@ -60,6 +60,7 @@ func (a *App) Startup(ctx context.Context) {
 	if err := privilege.EnsureSudoers(); err != nil {
 		log.Printf("sudoers setup: %v", err)
 	}
+	tray.SetCallbacks(a.Connect, a.Disconnect)
 	tray.Init()
 }
 
@@ -371,11 +372,20 @@ func (a *App) emitStatus() {
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "status:update", status)
 	}
-	if status.ActiveTunnel != nil {
-		tray.UpdateStatus(true, status.ActiveTunnel.Name)
-	} else {
-		tray.UpdateStatus(false, "")
+
+	// Build tray menu items
+	var items []tray.TunnelMenuItem
+	activeName := ""
+	for _, t := range status.Tunnels {
+		item := tray.TunnelMenuItem{Name: t.Name}
+		if t.Status == "connected" {
+			item.Connected = true
+			item.Iface = t.Interface
+			activeName = t.Name
+		}
+		items = append(items, item)
 	}
+	tray.UpdateMenu(items, activeName)
 }
 
 // buildPrivilegedScript creates a script with ONLY the commands that need root.
