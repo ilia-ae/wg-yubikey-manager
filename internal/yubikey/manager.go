@@ -14,15 +14,12 @@ import (
 
 const registryTag = "5fc10f" // retired PIV data object for config registry
 
-// releaseYubiKey kills scdaemon and flushes gpg-agent cache.
-// scdaemon: releases the smart card so other tools can access it.
-// gpg-agent: clears cached passphrases so wrong PIN is not silently accepted.
+// releaseYubiKey kills scdaemon and gpg-agent to release smart card
+// and clear all cached passphrases.
 func releaseYubiKey() {
 	if gpgconf, err := exec.LookPath("gpgconf"); err == nil {
 		exec.Command(gpgconf, "--kill", "scdaemon").Run()
-	}
-	if gpgConnect, err := exec.LookPath("gpg-connect-agent"); err == nil {
-		exec.Command(gpgConnect, "RELOADAGENT", "/bye").Run()
+		exec.Command(gpgconf, "--kill", "gpg-agent").Run()
 	}
 }
 const maxSlots = 255         // 5f0001 to 5f00ff
@@ -80,6 +77,9 @@ func (m *Manager) ExportAndDecrypt(tag, pin string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("ykman export failed: %w", err)
 	}
+
+	// Kill gpg-agent BEFORE decrypt to clear any cached passphrases
+	releaseYubiKey()
 
 	gpgCmd := exec.Command(m.gpgPath,
 		"--batch", "--pinentry-mode", "loopback",
