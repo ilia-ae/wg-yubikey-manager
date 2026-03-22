@@ -2,13 +2,13 @@
 set -e
 
 APP_NAME="WG YubiKey Manager"
-BUNDLE_ID="ae.ilia.wg-yubikey-manager"
+BUNDLE_ID="ae.ilia.wg-yubikey-mgr"
 BUILD_DIR="build"
 APP_DIR="$BUILD_DIR/$APP_NAME.app"
 
 echo "Building binary..."
 cd frontend && npm run build && cd ..
-CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags production -o "$BUILD_DIR/wg-yubikey-manager" ./cmd/wg-yubikey-manager
+go build -o "$BUILD_DIR/wg-yubikey-manager" ./cmd/wg-yubikey-manager
 
 echo "Creating .app bundle..."
 rm -rf "$APP_DIR"
@@ -42,7 +42,7 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>LSUIElement</key>
-    <false/>
+    <true/>
 </dict>
 </plist>
 PLIST

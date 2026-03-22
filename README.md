@@ -198,7 +198,8 @@ wg-yubikey-manager/
 │   ├── privilege/
 │   │   └── escalation.go           # Sudoers install + passwordless sudo execution
 │   ├── tray/
-│   │   └── tray_darwin.go          # macOS NSStatusItem via CGO (Cocoa)
+│   │   ├── tray.go                 # Wails v3 SystemTray (pure Go)
+│   │   └── dialogs.go              # PIN dialog + error alerts (osascript)
 │   ├── tunnel/
 │   │   └── manager.go              # Thread-safe active tunnel state (mutex-protected)
 │   ├── wireguard/
