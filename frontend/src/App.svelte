@@ -1,11 +1,17 @@
 <script>
     import { onMount } from 'svelte';
+    import { Call, Events } from '@wailsio/runtime';
     import StatusBar from './components/StatusBar.svelte';
     import TokenInfo from './components/TokenInfo.svelte';
     import TunnelList from './components/TunnelList.svelte';
     import PinDialog from './components/PinDialog.svelte';
     import ImportDialog from './components/ImportDialog.svelte';
     import './style.css';
+
+    const SVC = 'github.com/razqqm/wg-yubikey-manager/internal/app.App';
+    function call(method, ...args) {
+        return Call.ByName(`${SVC}.${method}`, ...args);
+    }
 
     let status = { tunnels: [], yubikey_connected: false, active_tunnel: null };
     let tokenInfo = null;
@@ -22,7 +28,7 @@
 
     async function refreshStatus() {
         try {
-            const s = await window.go.app.App.GetStatus();
+            const s = await call('GetStatus');
             if (s) status = s;
         } catch (e) {
             console.error('Failed to get status:', e);
@@ -30,13 +36,13 @@
     }
 
     onMount(() => {
-        window.go.app.App.MarkWindowReady();
+        call('MarkWindowReady');
         refreshStatus();
-        if (window.runtime && window.runtime.EventsOn) {
-            window.runtime.EventsOn('status:update', (s) => {
-                if (s) status = s;
-            });
-        }
+        Events.On('status:update', (event) => {
+            if (event && event.data && event.data.length > 0) {
+                status = event.data[0];
+            }
+        });
         const interval = setInterval(refreshStatus, 10000);
         return () => clearInterval(interval);
     });
@@ -53,7 +59,7 @@
         loading = true;
         error = '';
         try {
-            await window.go.app.App.Connect(connectingTunnel, pin);
+            await call('Connect', connectingTunnel, pin);
             showPinDialog = false;
             connectingTunnel = '';
             await refreshStatus();
@@ -68,7 +74,7 @@
         loading = true;
         error = '';
         try {
-            await window.go.app.App.Disconnect();
+            await call('Disconnect');
             await refreshStatus();
         } catch (e) {
             error = String(e);
@@ -95,7 +101,7 @@
         syncLoading = true;
         error = '';
         try {
-            const info = await window.go.app.App.LoadFromToken(pin);
+            const info = await call('LoadFromToken', pin);
             if (info) tokenInfo = info;
             showSyncPinDialog = false;
             await refreshStatus();
@@ -118,9 +124,8 @@
         importLoading = true;
         importError = '';
         try {
-            await window.go.app.App.ImportConfig(pin, name, config);
-            // Refresh token info
-            const info = await window.go.app.App.GetTokenInfo(pin);
+            await call('ImportConfig', pin, name, config);
+            const info = await call('GetTokenInfo', pin);
             if (info) tokenInfo = info;
             showImportDialog = false;
             await refreshStatus();

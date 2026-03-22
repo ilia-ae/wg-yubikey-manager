@@ -104,14 +104,14 @@
         {/if}
     {/if}
 
-    <div class="tunnel-actions">
+    <div class="tunnel-actions" style="display: flex; gap: 8px;">
         {#if isConnected}
-            <button class="btn btn-disconnect" disabled={loading} on:click={() => dispatch('disconnect')}>
+            <button class="btn btn-disconnect" style="flex: 1;" disabled={loading} on:click={() => dispatch('disconnect')}>
                 {#if loading}<span class="spinner"></span>{/if}
                 Disconnect
             </button>
         {:else}
-            <button class="btn btn-connect" disabled={loading} on:click={() => dispatch('connect', { name: tunnel.name })}>
+            <button class="btn btn-connect" style="flex: 1;" disabled={loading} on:click={() => dispatch('connect', { name: tunnel.name })}>
                 {#if loading}<span class="spinner"></span>{/if}
                 Connect
             </button>

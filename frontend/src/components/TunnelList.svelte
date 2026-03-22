@@ -1,11 +1,13 @@
 <script>
     import { createEventDispatcher } from 'svelte';
+    import { Call } from '@wailsio/runtime';
     import TunnelCard from './TunnelCard.svelte';
 
     export let tunnels = [];
     export let loading = false;
 
     const dispatch = createEventDispatcher();
+    const SVC = 'github.com/razqqm/wg-yubikey-manager/internal/app.App';
 
     let showAddForm = false;
     let newName = '';
@@ -14,7 +16,7 @@
     async function addTunnel() {
         if (!newName.trim() || !newTag.trim()) return;
         try {
-            await window.go.app.App.AddTunnel(newName.trim(), newTag.trim());
+            await Call.ByName(`${SVC}.AddTunnel`, newName.trim(), newTag.trim());
             newName = '';
             newTag = '';
             showAddForm = false;
@@ -25,7 +27,7 @@
 
     async function removeTunnel(name) {
         try {
-            await window.go.app.App.RemoveTunnel(name);
+            await Call.ByName(`${SVC}.RemoveTunnel`, name);
         } catch (e) {
             console.error('Remove failed:', e);
         }

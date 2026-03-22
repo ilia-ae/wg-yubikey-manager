@@ -5,7 +5,7 @@
 **Secure WireGuard VPN management with hardware-backed key storage on YubiKey**
 
 [![Go](https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
-[![Wails](https://img.shields.io/badge/Wails-v2.11-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
+[![Wails](https://img.shields.io/badge/Wails-v3_alpha-DF0000?style=flat-square&logo=wails&logoColor=white)](https://v3alpha.wails.io/)
 [![Svelte](https://img.shields.io/badge/Svelte-4.2-FF3E00?style=flat-square&logo=svelte&logoColor=white)](https://svelte.dev/)
 [![Vite](https://img.shields.io/badge/Vite-5.4-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
@@ -97,13 +97,13 @@
 | **ykman** | latest | `brew install ykman` |
 | **GnuPG** | 2.x | `brew install gnupg` |
 | **WireGuard** | latest | `brew install wireguard-go wireguard-tools` |
-| **Wails CLI** | v2 | `go install github.com/wailsapp/wails/v2/cmd/wails@latest` |
+| **Wails CLI** | v3 alpha | `go install github.com/wailsapp/wails/v3/cmd/wails3@latest` |
 
 ### Quick Install (Homebrew)
 
 ```bash
 brew install go node ykman gnupg wireguard-go wireguard-tools
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
+go install github.com/wailsapp/wails/v3/cmd/wails3@latest
 ```
 
 ---
@@ -314,7 +314,7 @@ Per-tunnel DNS resolvers are created at `/etc/resolver/{tunnelName}` during conn
 |---|---|
 | Backend | Go 1.25 |
 | Frontend | Svelte 4, Vite 5 |
-| Bridge | Wails v2 (WebView + Go bindings) |
+| Bridge | Wails v3 (WebView + Go service bindings) |
 | Native UI | Cocoa via CGO (NSStatusItem) |
 | Crypto | GnuPG (AES-256 symmetric) |
 | Hardware | YubiKey PIV via `ykman` CLI |

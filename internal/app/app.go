@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/razqqm/wg-yubikey-manager/internal/config"
 	"github.com/razqqm/wg-yubikey-manager/internal/privilege"
@@ -21,12 +21,15 @@ import (
 )
 
 type App struct {
-	ctx          context.Context
-	config       *config.Manager
-	yubikey      *yubikey.Manager
-	tunnel       *tunnel.Manager
-	stats        *tunnelStats
-	windowReady  bool
+	ctx         context.Context
+	config      *config.Manager
+	yubikey     *yubikey.Manager
+	tunnel      *tunnel.Manager
+	stats       *tunnelStats
+	wailsApp    *application.App
+	window      *application.WebviewWindow
+	trayManager *tray.Manager
+	windowReady bool
 }
 
 type tunnelStats struct {
@@ -35,12 +38,12 @@ type tunnelStats struct {
 	TransferTx    string
 	PingMs        string
 	PingTarget    string
-	PublicKey      string
-	PeerKey        string
-	ListenPort     string
-	AllowedIPs     string
-	LocalIP        string
-	lastUpdate     time.Time
+	PublicKey     string
+	PeerKey       string
+	ListenPort    string
+	AllowedIPs    string
+	LocalIP       string
+	lastUpdate    time.Time
 }
 
 func New() (*App, error) {
@@ -55,51 +58,65 @@ func New() (*App, error) {
 	}, nil
 }
 
-func (a *App) Startup(ctx context.Context) {
+// SetWailsApp stores the Wails v3 application reference.
+func (a *App) SetWailsApp(app *application.App) {
+	a.wailsApp = app
+}
+
+// SetWindow stores the main settings window reference.
+func (a *App) SetWindow(w *application.WebviewWindow) {
+	a.window = w
+}
+
+// InitTray creates the system tray with Wails v3 SystemTray API.
+func (a *App) InitTray(app *application.App, window application.Window) {
+	a.trayManager = tray.NewManager(app, window)
+	a.trayManager.SetCallbacks(a.Connect, a.Disconnect)
+}
+
+// ServiceStartup is called by Wails v3 when the app starts (Service interface).
+func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	a.ctx = ctx
 	if err := privilege.EnsureSudoers(); err != nil {
 		log.Printf("sudoers setup: %v", err)
 	}
 	a.detectExistingTunnel()
-	tray.SetCallbacks(a.Connect, a.Disconnect)
-	tray.SetShowWindow(func() {
-		wailsRuntime.WindowShow(a.ctx)
-	})
-	tray.Init()
+
 	go func() {
 		time.Sleep(3 * time.Second)
 		a.updateTrayMenu()
 	}()
+	return nil
+}
+
+// ServiceShutdown is called by Wails v3 when the app shuts down.
+func (a *App) ServiceShutdown() error {
+	log.Println("Shutting down")
+	return nil
 }
 
 // detectExistingTunnel checks if wireguard-go is already running and adopts it.
 func (a *App) detectExistingTunnel() {
-	// Check if wireguard-go is running
 	out, err := exec.Command("pgrep", "-f", "wireguard-go").Output()
 	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
 		return
 	}
 	log.Println("detected running wireguard-go, adopting...")
 
-	// Get interface name
 	wgIfaces, err := privilege.RunSudo("/opt/homebrew/bin/wg show interfaces")
 	if err != nil || strings.TrimSpace(wgIfaces) == "" {
 		return
 	}
 	iface := strings.Fields(strings.TrimSpace(wgIfaces))[0]
 
-	// Get endpoint from wg show
 	wgShow, err := privilege.RunSudo(fmt.Sprintf("/opt/homebrew/bin/wg show %s", iface))
 	if err != nil {
 		return
 	}
 	endpoint := parseField(wgShow, `endpoint:\s*([\S]+)`)
 
-	// Try to match endpoint to a known tunnel
 	tunnelName := "unknown"
 	for _, def := range a.config.ListTunnels() {
-		// We can't easily check the config without decrypting, so match by checking
-		// if there's only one tunnel defined — use that name
 		tunnelName = def.Name
 		break
 	}
@@ -107,8 +124,6 @@ func (a *App) detectExistingTunnel() {
 	a.tunnel.SetActive(tunnelName, iface, endpoint)
 	log.Printf("adopted tunnel: %s on %s (endpoint %s)", tunnelName, iface, endpoint)
 }
-
-func (a *App) Shutdown(ctx context.Context) { log.Println("Shutting down") }
 
 func (a *App) GetTunnels() []models.TunnelInfo {
 	defs := a.config.ListTunnels()
@@ -141,37 +156,32 @@ func (a *App) GetTunnels() []models.TunnelInfo {
 	return tunnels
 }
 
-// Connect: PIN dialog → ykman+gpg WITHOUT sudo → parse config → wireguard WITH sudo (one system prompt)
+// Connect: PIN dialog → ykman+gpg WITHOUT sudo → parse config → wireguard WITH sudo
 func (a *App) Connect(tunnelName, pin string) error {
 	def, err := a.config.GetTunnel(tunnelName)
 	if err != nil {
 		return fmt.Errorf("unknown tunnel: %w", err)
 	}
 
-	// Clear any stale active tunnel state
 	a.tunnel.SetActive("", "", "")
 	a.stats = nil
 
-	// STEP 1: Decrypt config from YubiKey — NO SUDO, runs as current user
 	configText, err := a.yubikey.ExportAndDecrypt(def.Tag, pin)
 	if err != nil {
 		return fmt.Errorf("YubiKey decrypt failed (wrong PIN?): %w", err)
 	}
 
-	// STEP 2: Parse WireGuard config in Go
 	cfg, err := wireguard.ParseConfig(configText)
 	if err != nil {
 		return fmt.Errorf("bad WireGuard config: %w", err)
 	}
 
-	// STEP 3: Build privileged script with ONLY wireguard commands — this triggers ONE system auth dialog
 	script := buildPrivilegedScript(cfg, tunnelName)
 	output, err := privilege.RunSudo(script)
 	if err != nil {
 		return fmt.Errorf("connect failed: %w", err)
 	}
 
-	// Find "OK:" marker in output
 	var utun, endpoint string
 	for _, part := range strings.Fields(output) {
 		if strings.HasPrefix(part, "OK:") {
@@ -209,7 +219,6 @@ func (a *App) Disconnect() error {
 	return nil
 }
 
-// emitStatusDeferred waits briefly then updates tray from a clean goroutine.
 func (a *App) emitStatusDeferred() {
 	time.Sleep(500 * time.Millisecond)
 	a.emitStatus()
@@ -242,7 +251,6 @@ func (a *App) refreshStats() {
 	}
 	stats := &tunnelStats{lastUpdate: time.Now()}
 
-	// wg show — sudo works without password now
 	wgOut, err := privilege.RunSudo(
 		fmt.Sprintf("/opt/homebrew/bin/wg show %s", active.Interface),
 	)
@@ -255,13 +263,11 @@ func (a *App) refreshStats() {
 		stats.AllowedIPs = parseField(wgOut, `allowed ips:\s*(.+)`)
 	}
 
-	// ifconfig — get local tunnel IP
 	ifOut, err := exec.Command("ifconfig", active.Interface).CombinedOutput()
 	if err == nil {
 		stats.LocalIP = parseField(string(ifOut), `inet\s+([\d.]+)`)
 	}
 
-	// Ping through tunnel — gateway is usually .1 of the allowed subnet
 	if stats.AllowedIPs != "" {
 		gateway := guessGateway(stats.AllowedIPs)
 		if gateway != "" {
@@ -303,7 +309,6 @@ func parsePingAvg(output string) string {
 	return ""
 }
 
-// guessGateway derives gateway IP from allowed IPs (e.g. 10.180.5.0/24 → 10.180.5.1)
 func guessGateway(allowedIPs string) string {
 	first := strings.Split(allowedIPs, ",")[0]
 	first = strings.TrimSpace(first)
@@ -349,53 +354,36 @@ func (a *App) RemoveTunnel(name string) error {
 func (a *App) DetectYubiKey() (*models.YubiKeyInfo, error) { return a.yubikey.Detect() }
 func (a *App) IsYubiKeyConnected() bool                     { return a.yubikey.IsConnected() }
 
-// --- Token operations (registry + import) ---
-
-// LoadFromToken scans the YubiKey: reads registry, discovers occupied slots,
-// auto-builds registry if empty, syncs to local config. One PIN, one call.
 func (a *App) LoadFromToken(pin string) (*models.TokenInfo, error) {
 	localTunnels := a.config.ListTunnels()
-
 	info, err := a.yubikey.ScanAndBuildRegistry(pin, localTunnels)
 	if err != nil {
 		return nil, err
 	}
-
-	// Sync discovered configs to local config
 	for _, def := range info.Configs {
 		_ = a.config.AddTunnel(def.Name, def.Tag)
 	}
-
 	a.emitStatus()
 	return info, nil
 }
 
-// ImportConfig validates and imports a WG config to the YubiKey token.
 func (a *App) ImportConfig(pin, name, configText string) error {
-	// Validate config
 	if err := wireguard.ValidateConfig(configText); err != nil {
 		return fmt.Errorf("invalid config: %w", err)
 	}
-
-	// Import to YubiKey
 	def, err := a.yubikey.ImportConfig(pin, name, configText)
 	if err != nil {
 		return err
 	}
-
-	// Add to local config
 	_ = a.config.AddTunnel(def.Name, def.Tag)
-
 	a.emitStatus()
 	return nil
 }
 
-// GetTokenInfo returns slot usage info from YubiKey.
 func (a *App) GetTokenInfo(pin string) (*models.TokenInfo, error) {
 	return a.yubikey.GetTokenInfo(pin)
 }
 
-// GetNextFreeSlot returns the next free slot tag for display in the import dialog.
 func (a *App) GetNextFreeSlot(pin string) (string, error) {
 	registry, _ := a.yubikey.LoadRegistry(pin)
 	used := make(map[string]bool)
@@ -411,7 +399,6 @@ func (a *App) GetNextFreeSlot(pin string) (string, error) {
 	return "", fmt.Errorf("no free slots")
 }
 
-// ReEncryptTunnel re-encrypts a tunnel config with symmetric encryption using PIN.
 func (a *App) ReEncryptTunnel(pin, name string) error {
 	def, err := a.config.GetTunnel(name)
 	if err != nil {
@@ -420,7 +407,6 @@ func (a *App) ReEncryptTunnel(pin, name string) error {
 	return a.yubikey.ReEncryptSymmetric(def.Tag, pin)
 }
 
-// DeleteFromToken removes a config from YubiKey and local config.
 func (a *App) DeleteFromToken(pin, name string) error {
 	if err := a.yubikey.DeleteConfig(pin, name); err != nil {
 		return err
@@ -431,6 +417,9 @@ func (a *App) DeleteFromToken(pin, name string) error {
 }
 
 func (a *App) updateTrayMenu() {
+	if a.trayManager == nil {
+		return
+	}
 	defs := a.config.ListTunnels()
 	active := a.tunnel.GetActive()
 	var items []tray.TunnelMenuItem
@@ -454,7 +443,7 @@ func (a *App) updateTrayMenu() {
 		}
 		items = append(items, item)
 	}
-	tray.UpdateMenu(items, activeName)
+	a.trayManager.UpdateMenu(items, activeName)
 }
 
 // MarkWindowReady is called from frontend when it's mounted.
@@ -464,14 +453,12 @@ func (a *App) MarkWindowReady() {
 
 func (a *App) emitStatus() {
 	a.updateTrayMenu()
-	if a.ctx != nil && a.windowReady {
-		status := a.GetStatus()
-		wailsRuntime.EventsEmit(a.ctx, "status:update", status)
+	if a.wailsApp != nil && a.windowReady {
+		a.wailsApp.Event.Emit("status:update", a.GetStatus())
 	}
 }
 
 // buildPrivilegedScript creates a script with ONLY the commands that need root.
-// ykman + gpg are NOT here — they already ran as current user.
 func buildPrivilegedScript(cfg *models.WireGuardConfig, tunnelName string) string {
 	address := cfg.Interface.Address
 	parts := strings.SplitN(address, "/", 2)
@@ -490,7 +477,6 @@ func buildPrivilegedScript(cfg *models.WireGuardConfig, tunnelName string) strin
 	sb.WriteString("sleep 0.5\n")
 	sb.WriteString("UTUN=$(/opt/homebrew/bin/wg show interfaces | tail -1)\n")
 
-	// wg set — private key via stdin
 	sb.WriteString(fmt.Sprintf(
 		"echo '%s' | /opt/homebrew/bin/wg set \"$UTUN\" listen-port %d private-key /dev/stdin peer %s allowed-ips '%s' endpoint %s\n",
 		escapeShell(cfg.Interface.PrivateKey),
@@ -502,7 +488,6 @@ func buildPrivilegedScript(cfg *models.WireGuardConfig, tunnelName string) strin
 
 	sb.WriteString(fmt.Sprintf("ifconfig \"$UTUN\" inet %s/%s %s\n", ip, cidr, ip))
 
-	// Routes
 	for _, route := range strings.Split(cfg.Peer.AllowedIPs, ",") {
 		route = strings.TrimSpace(route)
 		if route != "" {
@@ -510,7 +495,6 @@ func buildPrivilegedScript(cfg *models.WireGuardConfig, tunnelName string) strin
 		}
 	}
 
-	// DNS
 	if cfg.Interface.DNS != "" {
 		sb.WriteString("mkdir -p /etc/resolver\n")
 		var ns []string
