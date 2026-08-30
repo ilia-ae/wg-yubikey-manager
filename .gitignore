@@ -4,7 +4,9 @@
 *.dll
 *.so
 *.dylib
-wg-yubikey-manager
+# Якорь обязателен: без ведущего слэша правило исключало не только собранный
+# бинарь в корне, но и каталог cmd/wg-yubikey-manager/ вместе с точкой входа.
+/wg-yubikey-manager
 
 # Build output
 /build/
