@@ -211,7 +211,7 @@ func (a *App) Disconnect() error {
 	if active == nil {
 		return nil
 	}
-	script := fmt.Sprintf("pkill -f wireguard-go 2>/dev/null\nrm -f /etc/resolver/%s\necho done", active.Name)
+	script := fmt.Sprintf("pkill -f '^/opt/homebrew/bin/wireguard-go' 2>/dev/null\nrm -f /etc/resolver/%s\necho done", active.Name)
 	_, _ = privilege.RunSudo(script)
 	a.tunnel.SetActive("", "", "")
 	a.stats = nil
@@ -352,7 +352,7 @@ func (a *App) RemoveTunnel(name string) error {
 }
 
 func (a *App) DetectYubiKey() (*models.YubiKeyInfo, error) { return a.yubikey.Detect() }
-func (a *App) IsYubiKeyConnected() bool                     { return a.yubikey.IsConnected() }
+func (a *App) IsYubiKeyConnected() bool                    { return a.yubikey.IsConnected() }
 
 func (a *App) LoadFromToken(pin string) (*models.TokenInfo, error) {
 	localTunnels := a.config.ListTunnels()
@@ -471,27 +471,44 @@ func buildPrivilegedScript(cfg *models.WireGuardConfig, tunnelName string) strin
 
 	var sb strings.Builder
 
-	sb.WriteString("pkill -f wireguard-go 2>/dev/null || true\n")
+	// Kill only our own wireguard-go: a bare "pkill -f wireguard-go" also takes down
+	// unrelated wireguard-go instances (other tools ship their own binary).
+	sb.WriteString("pkill -f '^/opt/homebrew/bin/wireguard-go' 2>/dev/null || true\n")
 	sb.WriteString("sleep 0.3\n")
+	sb.WriteString("BEFORE=\" $(/opt/homebrew/bin/wg show interfaces 2>/dev/null) \"\n")
 	sb.WriteString("/opt/homebrew/bin/wireguard-go utun 2>/dev/null\n")
 	sb.WriteString("sleep 0.5\n")
-	sb.WriteString("UTUN=$(/opt/homebrew/bin/wg show interfaces | tail -1)\n")
+	// "wg show interfaces" prints every interface on one line, so "tail -1" returns
+	// "utun11 utun100" whenever another tunnel is already up, and every command below
+	// gets a bogus interface name. Take the interface that appeared instead.
+	sb.WriteString("UTUN=\"\"\n")
+	sb.WriteString("for IF in $(/opt/homebrew/bin/wg show interfaces 2>/dev/null); do\n")
+	sb.WriteString("  case \"$BEFORE\" in *\" $IF \"*) ;; *) UTUN=\"$IF\" ;; esac\n")
+	sb.WriteString("done\n")
+	sb.WriteString("if [ -z \"$UTUN\" ]; then echo 'ERR: wireguard-go created no interface'; exit 1; fi\n")
 
+	// A fixed listen-port makes wg fail with "Address already in use" whenever another
+	// WireGuard instance already holds it, and then nothing is applied at all: the
+	// interface stays UP but unconfigured. The port is irrelevant for a client tunnel,
+	// so fall back to an ephemeral one rather than reporting a broken tunnel as up.
 	sb.WriteString(fmt.Sprintf(
-		"echo '%s' | /opt/homebrew/bin/wg set \"$UTUN\" listen-port %d private-key /dev/stdin peer %s allowed-ips '%s' endpoint %s\n",
+		"wg_apply() { echo '%s' | /opt/homebrew/bin/wg set \"$UTUN\" $1 private-key /dev/stdin peer %s allowed-ips '%s' endpoint %s; }\n",
 		escapeShell(cfg.Interface.PrivateKey),
-		listenPort,
 		cfg.Peer.PublicKey,
 		cfg.Peer.AllowedIPs,
 		cfg.Peer.Endpoint,
 	))
+	sb.WriteString(fmt.Sprintf("if ! ERR=$(wg_apply \"listen-port %d\" 2>&1); then\n", listenPort))
+	sb.WriteString(fmt.Sprintf("  echo \"WARN: listen-port %d unavailable ($ERR), falling back to an ephemeral port\"\n", listenPort))
+	sb.WriteString("  if ! ERR=$(wg_apply \"\" 2>&1); then echo \"ERR: wg set failed: $ERR\"; exit 1; fi\n")
+	sb.WriteString("fi\n")
 
-	sb.WriteString(fmt.Sprintf("ifconfig \"$UTUN\" inet %s/%s %s\n", ip, cidr, ip))
+	sb.WriteString(fmt.Sprintf("if ! ifconfig \"$UTUN\" inet %s/%s %s; then echo \"ERR: could not address $UTUN\"; exit 1; fi\n", ip, cidr, ip))
 
 	for _, route := range strings.Split(cfg.Peer.AllowedIPs, ",") {
 		route = strings.TrimSpace(route)
 		if route != "" {
-			sb.WriteString(fmt.Sprintf("route -q add -inet %s -interface \"$UTUN\" >/dev/null 2>&1 || true\n", route))
+			sb.WriteString(fmt.Sprintf("route -q add -inet %s -interface \"$UTUN\" >/dev/null 2>&1 || echo \"WARN: route %s not added\"\n", route, route))
 		}
 	}
 
