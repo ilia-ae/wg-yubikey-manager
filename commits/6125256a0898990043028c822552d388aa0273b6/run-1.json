@@ -1,0 +1,101 @@
+{
+ "schema": 1,
+ "repository": "github/wg-yubikey-manager",
+ "commit": "6125256a0898990043028c822552d388aa0273b6",
+ "ref": "refs/heads/main",
+ "event": "push",
+ "actor": "automation",
+ "workflow": "ci",
+ "job": "checks",
+ "run": {
+  "number": "1",
+  "attempt": "1",
+  "url": "https://forgejo-ha.ilia.ae/github/wg-yubikey-manager/actions/runs/1"
+ },
+ "runner": "",
+ "tools": {
+  "image": "localhost/ci-ansible:59ec7160825d",
+  "python": "3.13.18",
+  "ansible-core": "2.18.20",
+  "ansible-lint": "26.11.1",
+  "shellcheck": "0.10.0"
+ },
+ "started": "2026-12-09T09:58:10Z",
+ "finished": "2026-12-09T09:58:12Z",
+ "signature": {
+  "required": false,
+  "status": "unchecked",
+  "detail": "signed, but CI_ALLOWED_SIGNERS is empty",
+  "commits_checked": 1,
+  "signers": [],
+  "not_good": [
+   {
+    "commit": "6125256a0898990043028c822552d388aa0273b6",
+    "status": "unchecked",
+    "author": "fedora.ilia.ae <fedora@ilia.ae>",
+    "subject": "Home CI: checks of this repository on the home Forgejo (ci-check: shell, js, go)"
+   }
+  ],
+  "range_note": null,
+  "ok": true
+ },
+ "checks": [
+  {
+   "name": "shell",
+   "command": "ci-check shell",
+   "cwd": ".",
+   "exit_code": 0,
+   "result": "pass",
+   "seconds": 0.1,
+   "tail": [
+    "── shell: 3 files",
+    "ok    build-app.sh",
+    "ok    scripts/install.sh",
+    "ok    scripts/reencrypt.sh",
+    "shell: 3 files, 0 new failures"
+   ]
+  },
+  {
+   "name": "js",
+   "command": "ci-check js",
+   "cwd": ".",
+   "exit_code": 0,
+   "result": "pass",
+   "seconds": 0.1,
+   "tail": [
+    "── js: 2 files",
+    "ok    frontend/src/main.js",
+    "ok    frontend/vite.config.js",
+    "js: 2 files, 0 new failures"
+   ]
+  },
+  {
+   "name": "go",
+   "command": "ci-check go",
+   "cwd": ".",
+   "exit_code": 0,
+   "result": "pass",
+   "seconds": 0.1,
+   "tail": [
+    "── go: 14 files",
+    "ok    cmd/wg-yubikey-manager/main.go",
+    "ok    frontend/embed.go",
+    "ok    internal/app/app.go",
+    "ok    internal/app/script_test.go",
+    "ok    internal/config/manager.go",
+    "ok    internal/privilege/escalation.go",
+    "ok    internal/tray/dialogs.go",
+    "ok    internal/tray/tray.go",
+    "ok    internal/tunnel/manager.go",
+    "ok    internal/wireguard/wireguard.go",
+    "ok    internal/yubikey/manager.go",
+    "ok    pkg/models/tunnel.go",
+    "ok    pkg/models/wireguard.go",
+    "ok    pkg/models/yubikey.go",
+    "go: 14 files, 0 new failures"
+   ]
+  }
+ ],
+ "result": "pass",
+ "reasons": []
+}
